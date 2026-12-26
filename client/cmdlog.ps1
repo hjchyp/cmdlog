@@ -196,7 +196,14 @@ function Start-CmdlogMaybeFlush {
   if ([string]::IsNullOrEmpty($exe)) { $exe = 'powershell.exe' }
   $script = Join-Path $dir 'cmdlog.ps1'
   try {
-    Start-Process -FilePath $exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script + '"'), 'flush') | Out-Null
+    # Start-Process -WindowStyle Hidden still creates a visible console that flashes in PS 5.1
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" flush'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    [System.Diagnostics.Process]::Start($psi) | Out-Null
   } catch { }
 }
 
