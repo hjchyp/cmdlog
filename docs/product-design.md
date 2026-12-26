@@ -139,8 +139,8 @@ hosts (                         -- 地址簿
 | 平台 | 钩子点 | 取"最近一条命令"的方式 |
 |---|---|---|
 | bash | PROMPT_COMMAND 包装 | `history 1` 取最近条目，与上次对比去重 |
-| zsh | precmd 函数 | `$history` 数组取最近条目 |
-| PowerShell | prompt 函数 | `Get-History -Count 1` 对比 ExecutionHistoryId 增量 |
+| zsh | `zshaddhistory` 保存待记命令 + `precmd` 触发记录 | `__cmdlog_pending`（由 zshaddhistory 填充） |
+| PowerShell | prompt 函数 | `Get-History -Count 1` 对比 Id 增量 |
 
 每条命令的处理流程：
 
@@ -159,26 +159,35 @@ ssh -o BatchMode=yes -o ConnectTimeout=5 ubuntu@203.0.113.10 \
 ```
 
 - 每批最多 200 条；服务端返回 `{accepted, duplicates, skipped}`
-- HTTP 200 → 从队列删除已发送部分；失败 → 保留队列，下次触发重试；连续失败 3 次后重试间隔放宽到 60 秒（断网时不空耗）
-- PowerShell 版用 `Start-Process ssh -WindowStyle Hidden` 实现同样的异步效果
+- HTTP 200 → 从队列删除**实际已发送的那几行**（`tail -n +sent+1`，避免删掉 flush 期间新入队的记录）；失败 → 保留队列，下次触发重试；连续失败 3 次后重试间隔放宽到 60 秒（断网时不空耗）
+- PowerShell 版用 `Start-Process ... -WindowStyle Hidden -File cmdlog.ps1 flush` 实现同样的异步效果
 - 前提：服务器有 curl（已确认 /usr/bin/curl ✓）
+
+**本机直发模式（`"server": "local"`）**：当安装目标就是服务器自己时（服务器无法 ssh 到自己，`Permission denied (publickey,password)`），
+`config.json` 写 `"server": "local"`，flush 改为直接 `curl ... http://127.0.0.1:8090/api/v1/ingest`，不经过 ssh；
+安装脚本会跳过 ssh 免密检查，改为直接检查本机 `127.0.0.1:8090/api/v1/health`。
+安装命令：`./install.sh --server local`（Linux 服务器本机）或 `.\install.ps1 -Server local`（Windows 本机）。
 
 ### 5.4 敏感信息脱敏（客户端本地，最重要的安全设计）
 
 **原则：先打码、后落盘，敏感内容永远不出你的机器。**
 
-默认规则（正则命中部分替换为 `«redacted»`，保留命令的学习结构）：
+默认规则（正则命中部分替换为 `«redacted»`，保留命令的学习结构；bash/zsh/PowerShell 三端规则一致）：
 
 ```
-(?i)(password|passwd|pwd|secret|token|api[_-]?key|credential|authorization)\s*[=:]\s*\S+
---password[= ]\S+
+<keyword>[=:] <scheme> <value>          keyword=password|passwd|pwd|secret|token|api[_-]?key|credential|authorization
+                                        scheme=bearer|basic|token|digest|negotiate；如 Authorization: Bearer xxx
+<keyword>[=:] <value>                   value 可为 "双引号" / '单引号' / 裸值（遇引号即止，尾引号保留）
+--<keyword>[= ]<value>                  如 --token=abc、--password xxx
+sshpass -p <value>
 AKIA[0-9A-Z]{16}                        AWS Access Key
 ghp_[A-Za-z0-9]{36}                     GitHub Token
 sk-[A-Za-z0-9]{20,}                     OpenAI 类 Key
------BEGIN [A-Z ]*PRIVATE KEY-----      命中即整条丢弃（硬规则）
+xox[baprs]-[A-Za-z0-9-]{10,}            Slack Token
+-----BEGIN [A-Z ]*PRIVATE KEY-----      命中即整条丢弃（硬规则，整条不入队）
 ```
 
-- config.json 的 `redact_patterns` 可追加你自己的规则
+- `~/.cmdlog/redact.extra` 文件（每行一条 ERE 正则，`#` 开头为注释；命中替换为 `«redacted»`）可追加你自己的规则；bash 用 `sed -E`、PowerShell 用 .NET 正则（IgnoreCase）
 - `cmdlog skip`：主动跳过下一条命令（极端敏感操作用）
 - 服务端 ingest 时再做一层兜底过滤（纵深防御，非主防线）
 - 说明：`-p xxx` 这类过宽模式默认**不**内置（会误伤 `ssh -p 22`），可在配置里自行加
