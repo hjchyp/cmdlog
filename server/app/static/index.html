@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmdlog — 搜索</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">cmdlog</div>
+  <nav>
+    <a href="/" class="active">搜索</a>
+    <a href="/favorites">常用命令</a>
+    <a href="/hosts">地址簿</a>
+  </nav>
+  <div id="stats" class="stats"></div>
+</header>
+<main>
+  <div class="searchbar">
+    <input id="q" placeholder="搜索命令（多个词空格分隔，需全部命中）" autofocus>
+    <button id="btnSearch" class="primary">搜索</button>
+  </div>
+  <div class="filters">
+    <input id="fHost" placeholder="主机">
+    <input id="fTag" placeholder="标签">
+    <select id="fPlatform">
+      <option value="">全部平台</option>
+      <option value="linux">linux</option>
+      <option value="windows">windows</option>
+      <option value="darwin">darwin</option>
+    </select>
+    <input id="fSince" type="date" title="起始日期">
+    <input id="fUntil" type="date" title="结束日期">
+  </div>
+  <div id="meta" class="meta"></div>
+  <div id="results"></div>
+  <div class="pager">
+    <button id="prev">上一页</button>
+    <span id="pageinfo"></span>
+    <button id="next">下一页</button>
+  </div>
+</main>
+<script src="/static/api.js"></script>
+<script>
+const PAGE = 20;
+const state = { total: 0, offset: 0, items: [], open: new Set() };
+
+function jsonReq(method, body) {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function buildParams() {
+  const p = new URLSearchParams();
+  const add = (k, v) => { if (v) p.set(k, v); };
+  add('q', $('#q').value.trim());
+  add('host', $('#fHost').value.trim());
+  add('tag', $('#fTag').value.trim());
+  add('platform', $('#fPlatform').value);
+  add('since', $('#fSince').value);
+  add('until', $('#fUntil').value);
+  p.set('limit', PAGE);
+  p.set('offset', state.offset);
+  return p;
+}
+
+async function load() {
+  try {
+    const data = await api('/api/v1/search?' + buildParams());
+    state.total = data.total;
+    state.items = data.items;
+    render();
+  } catch (e) {
+    toast('加载失败: ' + e.message);
+  }
+}
+
+function render() {
+  const box = $('#results');
+  box.innerHTML = '';
+  const { total, offset, items } = state;
+  $('#meta').textContent = total ? `第 ${offset + 1}–${Math.min(offset + PAGE, total)} 条 / 共 ${total} 条` : '';
+  $('#pageinfo').textContent = total ? `第 ${Math.floor(offset / PAGE) + 1} / ${Math.ceil(total / PAGE)} 页` : '';
+  $('#prev').disabled = offset <= 0;
+  $('#next').disabled = offset + PAGE >= total;
+  if (!items.length) {
+    box.append(el('div', { class: 'empty' }, '没有匹配的命令'));
+    return;
+  }
+  for (const it of items) box.append(rowEl(it));
+}
+
+function rowEl(it) {
+  const fav = !!it.favorite;
+  const tagsRow = el('div', { class: 'tags' }, (it.tags || []).map(t => el('span', { class: 'tag' }, '#' + t)));
+  const subParts = [];
+  if (it.cwd) subParts.push('cwd: ' + it.cwd);
+  if (it.uname) subParts.push('user: ' + it.uname);
+  if (it.shell) subParts.push(it.shell);
+  const main = el('div', { class: 'row-main', onclick: () => toggleOpen(it.id) },
+    el('div', { class: 'row-top' },
+      el('span', { class: 'time' }, fmtTime(it.ts_utc)),
+      el('span', { class: 'badge host' }, it.host),
+      it.platform ? el('span', { class: 'badge' }, it.platform) : null,
+      it.exit_code != null ? el('span', { class: 'badge ' + (it.exit_code === 0 ? 'ok' : 'fail') }, 'exit ' + it.exit_code) : null),
+    el('pre', { class: 'cmd' }, it.command),
+    subParts.length ? el('div', { class: 'row-sub' }, subParts.join('  ·  ')) : null,
+    (it.tags || []).length ? tagsRow : null);
+  const star = el('button', { class: 'star', title: fav ? '取消常用' : '存为常用命令',
+    onclick: (e) => { e.stopPropagation(); toggleFav(it); } }, fav ? '★' : '☆');
+  const card = el('div', { class: 'row-card', 'data-id': it.id },
+    el('div', { class: 'row' }, main, star),
+    detailEl(it));
+  if (state.open.has(it.id)) card.querySelector('.detail').classList.add('open');
+  return card;
+}
+
+function toggleOpen(id) {
+  if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
+  render();
+}
+
+function detailEl(it) {
+  const d = el('div', { class: 'detail' });
+
+  d.append(el('div', { class: 'detail-sec detail-row' },
+    el('button', { onclick: () => copyText(it.command) }, '复制命令'),
+    el('span', { class: 'muted' }, 'id: ' + it.id)));
+
+  const tagBox = el('div', { class: 'tags', style: 'margin-bottom:6px' });
+  const renderTags = () => {
+    tagBox.innerHTML = '';
+    for (const t of it.tags || []) {
+      tagBox.append(el('span', { class: 'tag' }, '#' + t,
+        el('button', { class: 'tag-x', title: '删除标签', onclick: () => removeTag(it, t) }, ' ×')));
+    }
+  };
+  renderTags();
+  const tagInput = el('input', { placeholder: '添加标签，回车确认',
+    onkeydown: (e) => { if (e.key === 'Enter') addTag(it, tagInput); } });
+  d.append(el('div', { class: 'detail-sec' },
+    el('label', {}, '标签'), tagBox,
+    el('div', { class: 'detail-row' }, tagInput,
+      el('button', { onclick: () => addTag(it, tagInput) }, '添加'))));
+
+  const noteTa = el('textarea', { placeholder: '给这条命令写点笔记…' });
+  noteTa.value = it.note || '';
+  d.append(el('div', { class: 'detail-sec' },
+    el('label', {}, '笔记'), noteTa,
+    el('div', { class: 'detail-row', style: 'margin-top:6px' },
+      el('button', { class: 'primary', onclick: () => saveNote(it, noteTa.value) }, '保存笔记'))));
+
+  const favSec = el('div', { class: 'detail-sec' }, el('label', {}, '常用命令'));
+  if (it.favorite) {
+    const aliasIn = el('input', { placeholder: '别名（默认空）' });
+    aliasIn.value = it.favorite.alias || '';
+    const favNoteIn = el('input', { placeholder: '备注（默认空）' });
+    favNoteIn.value = it.favorite.note || '';
+    favSec.append(
+      el('div', { class: 'detail-row' }, aliasIn, favNoteIn),
+      el('div', { class: 'detail-row', style: 'margin-top:6px' },
+        el('button', { class: 'primary', onclick: () => saveFav(it, aliasIn.value, favNoteIn.value) }, '保存别名/备注'),
+        el('button', { class: 'danger', onclick: () => toggleFav(it) }, '取消收藏')));
+  } else {
+    favSec.append(el('span', { class: 'muted' }, '点右侧 ☆ 存为常用命令，别名/备注可在收藏后编辑'));
+  }
+  d.append(favSec);
+  return d;
+}
+
+async function addTag(it, input) {
+  const tag = input.value.trim();
+  if (!tag) return;
+  try {
+    const r = await api(`/api/v1/commands/${it.id}/tags`, jsonReq('POST', { tag }));
+    it.tags = r.tags;
+    render();
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+async function removeTag(it, tag) {
+  try {
+    const r = await api(`/api/v1/commands/${it.id}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' });
+    it.tags = r.tags;
+    render();
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+async function saveNote(it, text) {
+  try {
+    await api(`/api/v1/commands/${it.id}/note`, jsonReq('PUT', { text }));
+    it.note = text;
+    toast('笔记已保存');
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+async function toggleFav(it) {
+  try {
+    if (it.favorite) {
+      await api(`/api/v1/commands/${it.id}/favorite`, { method: 'DELETE' });
+      it.favorite = null;
+      toast('已取消收藏');
+    } else {
+      const r = await api(`/api/v1/commands/${it.id}/favorite`, jsonReq('POST', {}));
+      it.favorite = r.favorite;
+      toast('已存为常用命令');
+    }
+    render();
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+async function saveFav(it, alias, note) {
+  try {
+    const r = await api(`/api/v1/favorites/${it.favorite.id}`, jsonReq('PUT', { alias, note }));
+    it.favorite = r.favorite;
+    toast('已保存');
+    render();
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+$('#btnSearch').addEventListener('click', () => { state.offset = 0; load(); });
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.offset = 0; load(); } });
+for (const id of ['fHost', 'fTag', 'fPlatform', 'fSince', 'fUntil']) {
+  $('#' + id).addEventListener('change', () => { state.offset = 0; load(); });
+}
+$('#prev').addEventListener('click', () => { if (state.offset > 0) { state.offset = Math.max(0, state.offset - PAGE); load(); } });
+$('#next').addEventListener('click', () => { if (state.offset + PAGE < state.total) { state.offset += PAGE; load(); } });
+
+loadStats();
+load();
+</script>
+</body>
+</html>

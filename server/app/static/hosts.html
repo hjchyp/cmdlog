@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmdlog — 地址簿</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">cmdlog</div>
+  <nav>
+    <a href="/">搜索</a>
+    <a href="/favorites">常用命令</a>
+    <a href="/hosts" class="active">地址簿</a>
+  </nav>
+  <div id="stats" class="stats"></div>
+</header>
+<main>
+  <div id="meta" class="meta"></div>
+  <table class="hosts">
+    <thead>
+      <tr><th>地址（点击复制 ssh 命令）</th><th>命中</th><th>最近使用</th><th>首次出现</th><th>备注</th></tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</main>
+<script src="/static/api.js"></script>
+<script>
+const state = { items: [] };
+
+function jsonReq(method, body) {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+async function load() {
+  try {
+    const data = await api('/api/v1/hosts');
+    state.items = data.items;
+    render();
+  } catch (e) { toast('加载失败: ' + e.message); }
+}
+
+function render() {
+  const tbody = $('#tbody');
+  tbody.innerHTML = '';
+  $('#meta').textContent = state.items.length ? `共 ${state.items.length} 个地址（从 ssh/scp/rsync 命令中自动提取）` : '';
+  if (!state.items.length) {
+    tbody.append(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, '还没有地址 — 在任意机器上 ssh 过一台服务器后会自动出现')));
+    return;
+  }
+  for (const h of state.items) tbody.append(rowEl(h));
+}
+
+function rowEl(h) {
+  const target = h.ssh_user + '@' + h.ssh_address;
+  const sshCmd = 'ssh ' + target + (h.ssh_port && h.ssh_port !== 22 ? ' -p ' + h.ssh_port : '');
+  const noteIn = el('input', { placeholder: '备注（默认空）', style: 'width:100%' });
+  noteIn.value = h.note || '';
+  const save = async () => {
+    try {
+      await api(`/api/v1/hosts/${h.id}/note`, jsonReq('PUT', { note: noteIn.value }));
+      h.note = noteIn.value;
+      toast('已保存');
+    } catch (e) { toast('失败: ' + e.message); }
+  };
+  return el('tr', {},
+    el('td', {},
+      el('span', { class: 'mono', style: 'cursor:pointer', title: '点击复制: ' + sshCmd, onclick: () => copyText(sshCmd) }, target),
+      h.ssh_port && h.ssh_port !== 22 ? el('span', { class: 'badge' }, ' :' + h.ssh_port) : null),
+    el('td', {}, el('b', {}, h.hit_count)),
+    el('td', { class: 'muted' }, fmtTime(h.last_seen_ts)),
+    el('td', { class: 'muted' }, fmtTime(h.first_seen_ts)),
+    el('td', {}, el('div', { class: 'detail-row' }, noteIn, el('button', { onclick: save }, '保存'))));
+}
+
+loadStats();
+load();
+</script>
+</body>
+</html>

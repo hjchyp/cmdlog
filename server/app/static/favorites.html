@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmdlog — 常用命令</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">cmdlog</div>
+  <nav>
+    <a href="/">搜索</a>
+    <a href="/favorites" class="active">常用命令</a>
+    <a href="/hosts">地址簿</a>
+  </nav>
+  <div id="stats" class="stats"></div>
+</header>
+<main>
+  <div class="searchbar">
+    <input id="q" placeholder="在常用命令里过滤（命令 / 别名 / 备注）">
+    <button id="btnSearch" class="primary">过滤</button>
+  </div>
+  <div id="meta" class="meta"></div>
+  <div id="list"></div>
+</main>
+<script src="/static/api.js"></script>
+<script>
+const state = { items: [] };
+
+function jsonReq(method, body) {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+async function load() {
+  try {
+    const q = $('#q').value.trim();
+    const data = await api('/api/v1/favorites' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    state.items = data.items;
+    render();
+  } catch (e) { toast('加载失败: ' + e.message); }
+}
+
+function render() {
+  const box = $('#list');
+  box.innerHTML = '';
+  $('#meta').textContent = state.items.length ? `共 ${state.items.length} 条常用命令` : '';
+  if (!state.items.length) {
+    box.append(el('div', { class: 'empty' }, '还没有常用命令 — 去搜索页点 ☆ 收藏一条'));
+    return;
+  }
+  for (const f of state.items) box.append(cardEl(f));
+}
+
+function cardEl(f) {
+  const aliasIn = el('input', { placeholder: '别名（默认空）' });
+  aliasIn.value = f.alias || '';
+  const noteIn = el('input', { placeholder: '备注（默认空）' });
+  noteIn.value = f.note || '';
+  const save = async () => {
+    try {
+      const r = await api(`/api/v1/favorites/${f.id}`, jsonReq('PUT', { alias: aliasIn.value, note: noteIn.value }));
+      f.alias = r.favorite.alias;
+      f.note = r.favorite.note;
+      toast('已保存');
+    } catch (e) { toast('失败: ' + e.message); }
+  };
+  const unstar = async () => {
+    try {
+      await api(`/api/v1/commands/${f.command_id}/favorite`, { method: 'DELETE' });
+      state.items = state.items.filter(x => x.id !== f.id);
+      render();
+      toast('已取消收藏');
+    } catch (e) { toast('失败: ' + e.message); }
+  };
+  return el('div', { class: 'fav-card' },
+    el('div', { class: 'row-top' },
+      f.alias ? el('b', {}, f.alias) : null,
+      el('span', { class: 'badge host' }, f.host),
+      el('span', { class: 'time' }, fmtTime(f.ts_utc)),
+      el('span', { class: 'star', title: '取消收藏', onclick: unstar, style: 'margin-left:auto;cursor:pointer' }, '★')),
+    el('pre', { class: 'cmd', title: '点击复制', onclick: () => copyText(f.command) }, f.command),
+    el('div', { class: 'fav-grid' },
+      el('div', {}, el('label', {}, '别名'), aliasIn),
+      el('div', {}, el('label', {}, '备注'), noteIn)),
+    el('div', { class: 'fav-actions' },
+      el('button', { class: 'primary', onclick: save }, '保存别名/备注'),
+      el('button', { onclick: () => copyText(f.command) }, '复制命令'),
+      el('button', { class: 'danger', onclick: unstar }, '取消收藏')));
+}
+
+$('#btnSearch').addEventListener('click', load);
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+
+loadStats();
+load();
+</script>
+</body>
+</html>
