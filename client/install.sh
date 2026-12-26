@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
 done
 
 for f in cmdlog.sh hook.bash hook.zsh cmdlog.ps1 hook.ps1; do
-  [ -f "$SCRIPT_DIR/$f" ] || { echo "错误: 找不到 $SCRIPT_DIR/$f（请在 cmdlog/client 目录下运行）"; exit 1; }
+  [ -f "$SCRIPT_DIR/$f" ] || { echo "错误: 找不到 ${SCRIPT_DIR}/${f}（请在 cmdlog/client 目录下运行）"; exit 1; }
 done
 
 cfg_get_str() { [ -f "$DEST/config.json" ] && sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$DEST/config.json" | head -n 1; }
@@ -152,7 +152,7 @@ if [ -z "$SHELL_NAME" ]; then
   esac
 fi
 if [ "$SHELL_NAME" != "bash" ] && [ "$SHELL_NAME" != "zsh" ]; then
-  echo "错误: 不支持的 shell: $SHELL_NAME（支持 bash / zsh）"
+  echo "错误: 不支持的 shell: ${SHELL_NAME}（支持 bash / zsh）"
   exit 1
 fi
 if [ -z "$RC_FILE" ]; then
@@ -168,7 +168,7 @@ else
   fi
   printf '\n%s\n[ -f "$HOME/.cmdlog/hook.%s" ] && . "$HOME/.cmdlog/hook.%s"\n' \
     "$MARK" "$SHELL_NAME" "$SHELL_NAME" >> "$RC_FILE"
-  echo "已向 $RC_FILE 追加 cmdlog hook（$SHELL_NAME）"
+  echo "已向 ${RC_FILE} 追加 cmdlog hook（${SHELL_NAME}）"
 fi
 
 # 6. 完成摘要

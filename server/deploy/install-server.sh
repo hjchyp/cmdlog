@@ -65,4 +65,4 @@ fi
 
 # 6. db file permissions
 chmod 600 "$DATA_DIR"/cmdlog.db* 2>/dev/null || true
-echo "部署完成（$SERVICE_NAME 已启用并运行，仅监听 $HOST:$PORT）"
+echo "部署完成（${SERVICE_NAME} 已启用并运行，仅监听 ${HOST}:${PORT}）"
