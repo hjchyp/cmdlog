@@ -16,21 +16,37 @@
   </nav>
   <div id="stats" class="stats"></div>
 </header>
-<main>
-  <div id="meta" class="meta"></div>
-  <table class="hosts">
-    <thead>
-      <tr><th>地址（点击复制 ssh 命令）</th><th>命中</th><th>最近使用</th><th>首次出现</th><th>备注</th></tr>
-    </thead>
-    <tbody id="tbody"></tbody>
-  </table>
-</main>
+<div class="workspace">
+  <section class="list-pane">
+    <div id="meta" class="meta"></div>
+    <div class="table-wrap">
+      <table class="log" id="tbl">
+        <thead>
+          <tr>
+            <th class="c-addr">地址</th>
+            <th class="c-hit">命中</th>
+            <th class="c-last">最近使用</th>
+            <th class="c-first">首次出现</th>
+            <th class="c-note">备注</th>
+            <th class="c-act">操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <aside id="drawer" class="drawer"></aside>
+</div>
 <script src="/static/api.js"></script>
 <script>
-const state = { items: [] };
+const state = { items: [], selectedId: null };
 
 function jsonReq(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function sshCmd(h) {
+  return 'ssh ' + h.ssh_user + '@' + h.ssh_address + (h.ssh_port && h.ssh_port !== 22 ? ' -p ' + h.ssh_port : '');
 }
 
 async function load() {
@@ -41,38 +57,109 @@ async function load() {
   } catch (e) { toast('加载失败: ' + e.message); }
 }
 
+function currentItem() { return state.items.find(x => x.id === state.selectedId) || null; }
+
 function render() {
-  const tbody = $('#tbody');
+  const tbody = $('#rows');
   tbody.innerHTML = '';
-  $('#meta').textContent = state.items.length ? `共 ${state.items.length} 个地址（从 ssh/scp/rsync 命令中自动提取）` : '';
+  $('#meta').textContent = state.items.length ? `共 ${state.items.length} 个地址（从 ssh/scp/rsync 命令中自动提取）· 点击行查看/编辑备注` : '';
   if (!state.items.length) {
-    tbody.append(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, '还没有地址 — 在任意机器上 ssh 过一台服务器后会自动出现')));
+    tbody.append(el('tr', {}, el('td', { colspan: 6, class: 'empty' }, '还没有地址 — 在任意机器上 ssh 过一台服务器后会自动出现')));
+    renderDrawer();
     return;
   }
   for (const h of state.items) tbody.append(rowEl(h));
+  renderDrawer();
 }
 
 function rowEl(h) {
   const target = h.ssh_user + '@' + h.ssh_address;
-  const sshCmd = 'ssh ' + target + (h.ssh_port && h.ssh_port !== 22 ? ' -p ' + h.ssh_port : '');
-  const noteIn = el('input', { placeholder: '备注（默认空）', style: 'width:100%' });
-  noteIn.value = h.note || '';
+  const copyBtn = el('button', { class: 'rowbtn', title: '复制 ssh 命令', onclick: (e) => { e.stopPropagation(); copyText(sshCmd(h)); } }, '复制');
+  return el('tr', { class: 'row' + (h.id === state.selectedId ? ' sel' : ''), 'data-id': h.id, onclick: () => selectRow(h.id) },
+    el('td', { class: 'c-addr mono' }, el('span', { class: 'cmd-box' },
+      el('span', { class: 'cmd-text', title: target }, target),
+      h.ssh_port && h.ssh_port !== 22 ? el('span', { class: 'badge' }, ':' + h.ssh_port) : null)),
+    el('td', { class: 'c-hit' }, el('b', {}, h.hit_count)),
+    el('td', { class: 'c-last mono', title: fmtTime(h.last_seen_ts) }, fmtShort(h.last_seen_ts)),
+    el('td', { class: 'c-first mono', title: fmtTime(h.first_seen_ts) }, fmtShort(h.first_seen_ts)),
+    h.note ? el('td', { class: 'c-note', title: h.note }, h.note) : el('td', { class: 'c-note faint' }, '—'),
+    el('td', { class: 'c-act' }, el('span', { class: 'act-box' }, copyBtn)));
+}
+
+function selectRow(id, scrollTo) {
+  state.selectedId = id;
+  for (const tr of document.querySelectorAll('#rows tr.row')) {
+    tr.classList.toggle('sel', Number(tr.dataset.id) === id);
+  }
+  renderDrawer();
+  if (scrollTo) {
+    const tr = document.querySelector(`#rows tr[data-id="${id}"]`);
+    if (tr) tr.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function closeDrawer() {
+  if (state.selectedId == null) return;
+  state.selectedId = null;
+  for (const tr of document.querySelectorAll('#rows tr.row.sel')) tr.classList.remove('sel');
+  renderDrawer();
+}
+
+function renderDrawer() {
+  const d = $('#drawer');
+  const h = currentItem();
+  d.innerHTML = '';
+  if (!h) { d.classList.remove('open'); return; }
+  d.classList.add('open');
+  d.append(drawerHead('地址 #' + h.id, closeDrawer));
+
+  const body = el('div', { class: 'drawer-body' });
+  const cmd = sshCmd(h);
+  const meta = el('div', { class: 'drawer-meta' },
+    metaItem('用户', h.ssh_user), metaItem('地址', h.ssh_address), metaItem('端口', String(h.ssh_port)),
+    metaItem('命中', String(h.hit_count)),
+    metaItem('首次', fmtTime(h.first_seen_ts)), metaItem('最近', fmtTime(h.last_seen_ts)));
+  const pre = el('pre', { class: 'cmd-full' }, cmd);
+  const actions = el('div', { class: 'drawer-actions' },
+    el('button', { class: 'primary', onclick: () => copyText(cmd) }, '复制 ssh 命令'));
+
+  const noteTa = el('textarea', { placeholder: '备注（默认空）' });
+  noteTa.value = h.note || '';
   const save = async () => {
     try {
-      await api(`/api/v1/hosts/${h.id}/note`, jsonReq('PUT', { note: noteIn.value }));
-      h.note = noteIn.value;
+      await api(`/api/v1/hosts/${h.id}/note`, jsonReq('PUT', { note: noteTa.value }));
+      h.note = noteTa.value;
       toast('已保存');
+      render();
     } catch (e) { toast('失败: ' + e.message); }
   };
-  return el('tr', {},
-    el('td', {},
-      el('span', { class: 'mono', style: 'cursor:pointer', title: '点击复制: ' + sshCmd, onclick: () => copyText(sshCmd) }, target),
-      h.ssh_port && h.ssh_port !== 22 ? el('span', { class: 'badge' }, ' :' + h.ssh_port) : null),
-    el('td', {}, el('b', {}, h.hit_count)),
-    el('td', { class: 'muted' }, fmtTime(h.last_seen_ts)),
-    el('td', { class: 'muted' }, fmtTime(h.first_seen_ts)),
-    el('td', {}, el('div', { class: 'detail-row' }, noteIn, el('button', { onclick: save }, '保存'))));
+  const noteSec = el('div', { class: 'sec' },
+    el('label', {}, '备注'), noteTa,
+    el('div', { class: 'frow', style: 'margin-top:6px' },
+      el('button', { class: 'primary', onclick: save }, '保存备注')));
+
+  body.append(meta, pre, actions, noteSec);
+  d.append(body);
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (isTyping(e)) e.target.blur(); else closeDrawer();
+    return;
+  }
+  if (isTyping(e)) return;
+  if (!state.items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    let i = state.items.findIndex(x => x.id === state.selectedId);
+    if (e.key === 'ArrowDown') i = Math.min(state.items.length - 1, i + 1);
+    else i = Math.max(0, i < 0 ? 0 : i - 1);
+    selectRow(state.items[i].id, true);
+  } else if (e.key === 'Enter') {
+    const h = currentItem();
+    if (h) { e.preventDefault(); copyText(sshCmd(h)); }
+  }
+});
 
 loadStats();
 load();

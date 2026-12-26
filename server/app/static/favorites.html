@@ -16,17 +16,35 @@
   </nav>
   <div id="stats" class="stats"></div>
 </header>
-<main>
+<div class="toolbar">
   <div class="searchbar">
-    <input id="q" placeholder="在常用命令里过滤（命令 / 别名 / 备注）">
+    <input id="q" placeholder="过滤常用命令（命令 / 别名 / 备注；/ 聚焦，↑↓ 选行，Enter 复制）">
     <button id="btnSearch" class="primary">过滤</button>
   </div>
-  <div id="meta" class="meta"></div>
-  <div id="list"></div>
-</main>
+</div>
+<div class="workspace">
+  <section class="list-pane">
+    <div id="meta" class="meta"></div>
+    <div class="table-wrap">
+      <table class="log" id="tbl">
+        <thead>
+          <tr>
+            <th class="c-alias">别名</th>
+            <th class="c-cmd">命令</th>
+            <th class="c-note">备注</th>
+            <th class="c-src">来源</th>
+            <th class="c-act">操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <aside id="drawer" class="drawer"></aside>
+</div>
 <script src="/static/api.js"></script>
 <script>
-const state = { items: [] };
+const state = { items: [], selectedId: null };
 
 function jsonReq(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -37,22 +55,84 @@ async function load() {
     const q = $('#q').value.trim();
     const data = await api('/api/v1/favorites' + (q ? '?q=' + encodeURIComponent(q) : ''));
     state.items = data.items;
+    if (!state.items.some(x => x.id === state.selectedId)) state.selectedId = null;
     render();
   } catch (e) { toast('加载失败: ' + e.message); }
 }
 
+function currentItem() { return state.items.find(x => x.id === state.selectedId) || null; }
+
 function render() {
-  const box = $('#list');
-  box.innerHTML = '';
+  const tbody = $('#rows');
+  tbody.innerHTML = '';
   $('#meta').textContent = state.items.length ? `共 ${state.items.length} 条常用命令` : '';
   if (!state.items.length) {
-    box.append(el('div', { class: 'empty' }, '还没有常用命令 — 去搜索页点 ☆ 收藏一条'));
+    tbody.append(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, '还没有常用命令 — 去搜索页点 ☆ 收藏一条')));
+    renderDrawer();
     return;
   }
-  for (const f of state.items) box.append(cardEl(f));
+  for (const f of state.items) tbody.append(rowEl(f));
+  renderDrawer();
 }
 
-function cardEl(f) {
+function rowEl(f) {
+  const copyBtn = el('button', { class: 'rowbtn', title: '复制命令', onclick: (e) => { e.stopPropagation(); copyText(f.command); } }, '复制');
+  const delBtn = el('button', { class: 'rowbtn danger', title: '取消收藏', onclick: (e) => { e.stopPropagation(); unstar(f); } }, '取消');
+  return el('tr', { class: 'row' + (f.id === state.selectedId ? ' sel' : ''), 'data-id': f.id, onclick: () => selectRow(f.id) },
+    f.alias ? el('td', { class: 'c-alias', title: f.alias }, f.alias) : el('td', { class: 'c-alias faint' }, '—'),
+    el('td', { class: 'c-cmd' }, el('div', { class: 'cmd-box' }, el('span', { class: 'cmd-text', title: f.command }, fmtOneLine(f.command)))),
+    f.note ? el('td', { class: 'c-note', title: f.note }, f.note) : el('td', { class: 'c-note faint' }, '—'),
+    el('td', { class: 'c-src', title: fmtTime(f.ts_utc) }, (f.host || '') + ' · ' + fmtShort(f.ts_utc)),
+    el('td', { class: 'c-act' }, el('span', { class: 'act-box' }, copyBtn, delBtn)));
+}
+
+function selectRow(id, scrollTo) {
+  state.selectedId = id;
+  for (const tr of document.querySelectorAll('#rows tr.row')) {
+    tr.classList.toggle('sel', Number(tr.dataset.id) === id);
+  }
+  renderDrawer();
+  if (scrollTo) {
+    const tr = document.querySelector(`#rows tr[data-id="${id}"]`);
+    if (tr) tr.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function closeDrawer() {
+  if (state.selectedId == null) return;
+  state.selectedId = null;
+  for (const tr of document.querySelectorAll('#rows tr.row.sel')) tr.classList.remove('sel');
+  renderDrawer();
+}
+
+async function unstar(f) {
+  try {
+    await api(`/api/v1/commands/${f.command_id}/favorite`, { method: 'DELETE' });
+    state.items = state.items.filter(x => x.id !== f.id);
+    if (state.selectedId === f.id) state.selectedId = null;
+    render();
+    toast('已取消收藏');
+  } catch (e) { toast('失败: ' + e.message); }
+}
+
+function renderDrawer() {
+  const d = $('#drawer');
+  const f = currentItem();
+  d.innerHTML = '';
+  if (!f) { d.classList.remove('open'); return; }
+  d.classList.add('open');
+  d.append(drawerHead('常用命令 #' + f.id + ' · ' + fmtTime(f.ts_utc), closeDrawer));
+
+  const body = el('div', { class: 'drawer-body' });
+  const meta = el('div', { class: 'drawer-meta' },
+    metaItem('来源主机', f.host), metaItem('用户', f.uname),
+    metaItem('退出码', f.exit_code == null ? '未知' : String(f.exit_code)),
+    metaItem('收藏于', fmtTime(f.added_ts)));
+  const pre = el('pre', { class: 'cmd-full' }, f.command);
+  const actions = el('div', { class: 'drawer-actions' },
+    el('button', { class: 'primary', onclick: () => copyText(f.command) }, '复制命令'),
+    el('button', { class: 'danger', onclick: () => unstar(f) }, '取消收藏'));
+
   const aliasIn = el('input', { placeholder: '别名（默认空）' });
   aliasIn.value = f.alias || '';
   const noteIn = el('input', { placeholder: '备注（默认空）' });
@@ -63,34 +143,51 @@ function cardEl(f) {
       f.alias = r.favorite.alias;
       f.note = r.favorite.note;
       toast('已保存');
-    } catch (e) { toast('失败: ' + e.message); }
-  };
-  const unstar = async () => {
-    try {
-      await api(`/api/v1/commands/${f.command_id}/favorite`, { method: 'DELETE' });
-      state.items = state.items.filter(x => x.id !== f.id);
       render();
-      toast('已取消收藏');
     } catch (e) { toast('失败: ' + e.message); }
   };
-  return el('div', { class: 'fav-card' },
-    el('div', { class: 'row-top' },
-      f.alias ? el('b', {}, f.alias) : null,
-      el('span', { class: 'badge host' }, f.host),
-      el('span', { class: 'time' }, fmtTime(f.ts_utc)),
-      el('span', { class: 'star', title: '取消收藏', onclick: unstar, style: 'margin-left:auto;cursor:pointer' }, '★')),
-    el('pre', { class: 'cmd', title: '点击复制', onclick: () => copyText(f.command) }, f.command),
-    el('div', { class: 'fav-grid' },
-      el('div', {}, el('label', {}, '别名'), aliasIn),
-      el('div', {}, el('label', {}, '备注'), noteIn)),
-    el('div', { class: 'fav-actions' },
-      el('button', { class: 'primary', onclick: save }, '保存别名/备注'),
-      el('button', { onclick: () => copyText(f.command) }, '复制命令'),
-      el('button', { class: 'danger', onclick: unstar }, '取消收藏')));
+  const editSec = el('div', { class: 'sec' },
+    el('label', {}, '别名 / 备注'),
+    el('div', { class: 'frow' }, aliasIn),
+    el('div', { class: 'frow', style: 'margin-top:6px' }, noteIn),
+    el('div', { class: 'frow', style: 'margin-top:6px' }, el('button', { class: 'primary', onclick: save }, '保存别名/备注')));
+
+  body.append(meta, pre, actions, editSec);
+  d.append(body);
 }
 
 $('#btnSearch').addEventListener('click', load);
-$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+$('#q').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') load();
+  else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (!state.items.length) return;
+    const i = state.items.findIndex(x => x.id === state.selectedId);
+    const next = state.items[i + 1] || state.items[0];
+    $('#q').blur();
+    selectRow(next.id, true);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (isTyping(e)) e.target.blur(); else closeDrawer();
+    return;
+  }
+  if (isTyping(e)) return;
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (!state.items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    let i = state.items.findIndex(x => x.id === state.selectedId);
+    if (e.key === 'ArrowDown') i = Math.min(state.items.length - 1, i + 1);
+    else i = Math.max(0, i < 0 ? 0 : i - 1);
+    selectRow(state.items[i].id, true);
+  } else if (e.key === 'Enter') {
+    const f = currentItem();
+    if (f) { e.preventDefault(); copyText(f.command); }
+  }
+});
 
 loadStats();
 load();

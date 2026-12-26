@@ -16,9 +16,9 @@
   </nav>
   <div id="stats" class="stats"></div>
 </header>
-<main>
+<div class="toolbar">
   <div class="searchbar">
-    <input id="q" placeholder="搜索命令（多个词空格分隔，需全部命中）" autofocus>
+    <input id="q" placeholder="搜索命令（空格分隔多个词；/ 聚焦，↑↓ 选行，Enter 复制，f 收藏）" autofocus>
     <button id="btnSearch" class="primary">搜索</button>
   </div>
   <div class="filters">
@@ -33,18 +33,37 @@
     <input id="fSince" type="date" title="起始日期">
     <input id="fUntil" type="date" title="结束日期">
   </div>
-  <div id="meta" class="meta"></div>
-  <div id="results"></div>
-  <div class="pager">
-    <button id="prev">上一页</button>
-    <span id="pageinfo"></span>
-    <button id="next">下一页</button>
-  </div>
-</main>
+</div>
+<div class="workspace">
+  <section class="list-pane">
+    <div id="meta" class="meta"></div>
+    <div class="table-wrap">
+      <table class="log" id="tbl">
+        <thead>
+          <tr>
+            <th class="c-time">时间</th>
+            <th class="c-host">主机</th>
+            <th class="c-plat">平台</th>
+            <th class="c-code">退出</th>
+            <th class="c-cmd">命令</th>
+            <th class="c-star"></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button id="prev">上一页</button>
+      <span id="pageinfo"></span>
+      <button id="next">下一页</button>
+    </div>
+  </section>
+  <aside id="drawer" class="drawer"></aside>
+</div>
 <script src="/static/api.js"></script>
 <script>
-const PAGE = 20;
-const state = { total: 0, offset: 0, items: [], open: new Set() };
+const PAGE = 50;
+const state = { total: 0, offset: 0, items: [], selectedId: null };
 
 function jsonReq(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -69,103 +88,126 @@ async function load() {
     const data = await api('/api/v1/search?' + buildParams());
     state.total = data.total;
     state.items = data.items;
+    if (!state.items.some(x => x.id === state.selectedId)) state.selectedId = null;
     render();
   } catch (e) {
     toast('加载失败: ' + e.message);
   }
 }
 
+function currentItem() { return state.items.find(x => x.id === state.selectedId) || null; }
+
 function render() {
-  const box = $('#results');
-  box.innerHTML = '';
+  const tbody = $('#rows');
+  tbody.innerHTML = '';
   const { total, offset, items } = state;
   $('#meta').textContent = total ? `第 ${offset + 1}–${Math.min(offset + PAGE, total)} 条 / 共 ${total} 条` : '';
   $('#pageinfo').textContent = total ? `第 ${Math.floor(offset / PAGE) + 1} / ${Math.ceil(total / PAGE)} 页` : '';
   $('#prev').disabled = offset <= 0;
   $('#next').disabled = offset + PAGE >= total;
   if (!items.length) {
-    box.append(el('div', { class: 'empty' }, '没有匹配的命令'));
+    tbody.append(el('tr', {}, el('td', { colspan: 6, class: 'empty' }, '没有匹配的命令')));
+    renderDrawer();
     return;
   }
-  for (const it of items) box.append(rowEl(it));
+  for (const it of items) tbody.append(rowEl(it));
+  renderDrawer();
 }
 
 function rowEl(it) {
   const fav = !!it.favorite;
-  const tagsRow = el('div', { class: 'tags' }, (it.tags || []).map(t => el('span', { class: 'tag' }, '#' + t)));
-  const subParts = [];
-  if (it.cwd) subParts.push('cwd: ' + it.cwd);
-  if (it.uname) subParts.push('user: ' + it.uname);
-  if (it.shell) subParts.push(it.shell);
-  const main = el('div', { class: 'row-main', onclick: () => toggleOpen(it.id) },
-    el('div', { class: 'row-top' },
-      el('span', { class: 'time' }, fmtTime(it.ts_utc)),
-      el('span', { class: 'badge host' }, it.host),
-      it.platform ? el('span', { class: 'badge' }, it.platform) : null,
-      it.exit_code != null ? el('span', { class: 'badge ' + (it.exit_code === 0 ? 'ok' : 'fail') }, 'exit ' + it.exit_code) : null),
-    el('pre', { class: 'cmd' }, it.command),
-    subParts.length ? el('div', { class: 'row-sub' }, subParts.join('  ·  ')) : null,
-    (it.tags || []).length ? tagsRow : null);
-  const star = el('button', { class: 'star', title: fav ? '取消常用' : '存为常用命令',
+  const cmdCell = el('div', { class: 'cmd-box' },
+    el('span', { class: 'cmd-text', title: it.command }, fmtOneLine(it.command)),
+    (it.tags || []).length ? el('span', { class: 'tags-inline' }, (it.tags || []).map(t => el('span', { class: 'tag' }, '#' + t))) : null);
+  let codeEl;
+  if (it.exit_code == null) codeEl = el('span', { class: 'code-none' }, '—');
+  else codeEl = el('span', { class: it.exit_code === 0 ? 'code-ok' : 'code-fail' }, (it.exit_code === 0 ? '✓ ' : '✗ ') + it.exit_code);
+  const star = el('button', { class: 'star' + (fav ? '' : ' off'), title: fav ? '取消常用' : '存为常用命令 (f)',
     onclick: (e) => { e.stopPropagation(); toggleFav(it); } }, fav ? '★' : '☆');
-  const card = el('div', { class: 'row-card', 'data-id': it.id },
-    el('div', { class: 'row' }, main, star),
-    detailEl(it));
-  if (state.open.has(it.id)) card.querySelector('.detail').classList.add('open');
-  return card;
+  return el('tr', { class: 'row' + (it.id === state.selectedId ? ' sel' : ''), 'data-id': it.id, onclick: () => selectRow(it.id) },
+    el('td', { class: 'c-time mono', title: fmtTime(it.ts_utc) }, fmtShort(it.ts_utc)),
+    el('td', { class: 'c-host', title: it.host }, it.host),
+    el('td', { class: 'c-plat muted' }, it.platform || ''),
+    el('td', { class: 'c-code mono' }, codeEl),
+    el('td', { class: 'c-cmd' }, cmdCell),
+    el('td', { class: 'c-star' }, star));
 }
 
-function toggleOpen(id) {
-  if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
-  render();
+function selectRow(id, scrollTo) {
+  state.selectedId = id;
+  for (const tr of document.querySelectorAll('#rows tr.row')) {
+    tr.classList.toggle('sel', Number(tr.dataset.id) === id);
+  }
+  renderDrawer();
+  if (scrollTo) {
+    const tr = document.querySelector(`#rows tr[data-id="${id}"]`);
+    if (tr) tr.scrollIntoView({ block: 'nearest' });
+  }
 }
 
-function detailEl(it) {
-  const d = el('div', { class: 'detail' });
+function closeDrawer() {
+  if (state.selectedId == null) return;
+  state.selectedId = null;
+  for (const tr of document.querySelectorAll('#rows tr.row.sel')) tr.classList.remove('sel');
+  renderDrawer();
+}
 
-  d.append(el('div', { class: 'detail-sec detail-row' },
-    el('button', { onclick: () => copyText(it.command) }, '复制命令'),
-    el('span', { class: 'muted' }, 'id: ' + it.id)));
+function renderDrawer() {
+  const d = $('#drawer');
+  const it = currentItem();
+  d.innerHTML = '';
+  if (!it) { d.classList.remove('open'); return; }
+  d.classList.add('open');
+  d.append(drawerHead('#' + it.id + ' · ' + fmtTime(it.ts_utc), closeDrawer));
 
-  const tagBox = el('div', { class: 'tags', style: 'margin-bottom:6px' });
-  const renderTags = () => {
-    tagBox.innerHTML = '';
-    for (const t of it.tags || []) {
-      tagBox.append(el('span', { class: 'tag' }, '#' + t,
-        el('button', { class: 'tag-x', title: '删除标签', onclick: () => removeTag(it, t) }, ' ×')));
-    }
-  };
-  renderTags();
-  const tagInput = el('input', { placeholder: '添加标签，回车确认',
-    onkeydown: (e) => { if (e.key === 'Enter') addTag(it, tagInput); } });
-  d.append(el('div', { class: 'detail-sec' },
-    el('label', {}, '标签'), tagBox,
-    el('div', { class: 'detail-row' }, tagInput,
-      el('button', { onclick: () => addTag(it, tagInput) }, '添加'))));
+  const body = el('div', { class: 'drawer-body' });
+  const meta = el('div', { class: 'drawer-meta' },
+    metaItem('主机', it.host), metaItem('平台', it.platform), metaItem('shell', it.shell),
+    metaItem('用户', it.uname), metaItem('退出码', it.exit_code == null ? '未知' : String(it.exit_code)),
+    metaItem('目录', it.cwd || ''));
+  const pre = el('pre', { class: 'cmd-full' }, it.command);
+  const actions = el('div', { class: 'drawer-actions' },
+    el('button', { class: 'primary', onclick: () => copyText(it.command) }, '复制命令'));
+  if (!it.favorite) {
+    actions.append(el('button', { onclick: () => toggleFav(it) }, '☆ 存为常用命令'));
+  }
+
+  const chips = el('div', { class: 'chips' });
+  for (const t of it.tags || []) {
+    chips.append(el('span', { class: 'chip' }, '#' + t,
+      el('button', { class: 'tag-x', title: '删除标签', onclick: () => removeTag(it, t) }, '×')));
+  }
+  if (!(it.tags || []).length) chips.append(el('span', { class: 'hint' }, '暂无标签'));
+  const tagIn = el('input', { placeholder: '添加标签，回车确认' });
+  tagIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') addTag(it, tagIn); });
+  const tagSec = el('div', { class: 'sec' },
+    el('label', {}, '标签'), chips,
+    el('div', { class: 'frow' }, tagIn, el('button', { onclick: () => addTag(it, tagIn) }, '添加')));
 
   const noteTa = el('textarea', { placeholder: '给这条命令写点笔记…' });
   noteTa.value = it.note || '';
-  d.append(el('div', { class: 'detail-sec' },
+  const noteSec = el('div', { class: 'sec' },
     el('label', {}, '笔记'), noteTa,
-    el('div', { class: 'detail-row', style: 'margin-top:6px' },
-      el('button', { class: 'primary', onclick: () => saveNote(it, noteTa.value) }, '保存笔记'))));
+    el('div', { class: 'frow', style: 'margin-top:6px' },
+      el('button', { class: 'primary', onclick: () => saveNote(it, noteTa.value) }, '保存笔记')));
 
-  const favSec = el('div', { class: 'detail-sec' }, el('label', {}, '常用命令'));
+  const favSec = el('div', { class: 'sec' }, el('label', {}, '常用命令'));
   if (it.favorite) {
     const aliasIn = el('input', { placeholder: '别名（默认空）' });
     aliasIn.value = it.favorite.alias || '';
-    const favNoteIn = el('input', { placeholder: '备注（默认空）' });
-    favNoteIn.value = it.favorite.note || '';
+    const fnoteIn = el('input', { placeholder: '备注（默认空）' });
+    fnoteIn.value = it.favorite.note || '';
     favSec.append(
-      el('div', { class: 'detail-row' }, aliasIn, favNoteIn),
-      el('div', { class: 'detail-row', style: 'margin-top:6px' },
-        el('button', { class: 'primary', onclick: () => saveFav(it, aliasIn.value, favNoteIn.value) }, '保存别名/备注'),
+      el('div', { class: 'frow' }, aliasIn, fnoteIn),
+      el('div', { class: 'frow', style: 'margin-top:6px' },
+        el('button', { class: 'primary', onclick: () => saveFav(it, aliasIn.value, fnoteIn.value) }, '保存别名/备注'),
         el('button', { class: 'danger', onclick: () => toggleFav(it) }, '取消收藏')));
   } else {
-    favSec.append(el('span', { class: 'muted' }, '点右侧 ☆ 存为常用命令，别名/备注可在收藏后编辑'));
+    favSec.append(el('span', { class: 'hint' }, '点 ☆（或按 f）存为常用命令；收藏后可写别名和备注，默认都是空的'));
   }
-  d.append(favSec);
-  return d;
+
+  body.append(meta, pre, actions, tagSec, noteSec, favSec);
+  d.append(body);
 }
 
 async function addTag(it, input) {
@@ -219,12 +261,45 @@ async function saveFav(it, alias, note) {
 }
 
 $('#btnSearch').addEventListener('click', () => { state.offset = 0; load(); });
-$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.offset = 0; load(); } });
+$('#q').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { state.offset = 0; load(); }
+  else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (!state.items.length) return;
+    const i = state.items.findIndex(x => x.id === state.selectedId);
+    const next = state.items[i + 1] || state.items[0];
+    $('#q').blur();
+    selectRow(next.id, true);
+  }
+});
 for (const id of ['fHost', 'fTag', 'fPlatform', 'fSince', 'fUntil']) {
   $('#' + id).addEventListener('change', () => { state.offset = 0; load(); });
 }
 $('#prev').addEventListener('click', () => { if (state.offset > 0) { state.offset = Math.max(0, state.offset - PAGE); load(); } });
 $('#next').addEventListener('click', () => { if (state.offset + PAGE < state.total) { state.offset += PAGE; load(); } });
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (isTyping(e)) e.target.blur(); else closeDrawer();
+    return;
+  }
+  if (isTyping(e)) return;
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (!state.items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    let i = state.items.findIndex(x => x.id === state.selectedId);
+    if (e.key === 'ArrowDown') i = Math.min(state.items.length - 1, i + 1);
+    else i = Math.max(0, i < 0 ? 0 : i - 1);
+    selectRow(state.items[i].id, true);
+  } else if (e.key === 'Enter') {
+    const it = currentItem();
+    if (it) { e.preventDefault(); copyText(it.command); }
+  } else if (e.key === 'f' || e.key === 'F') {
+    const it = currentItem();
+    if (it) toggleFav(it);
+  }
+});
 
 loadStats();
 load();

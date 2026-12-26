@@ -30,6 +30,32 @@ function fmtTime(iso) {
   return isNaN(d) ? iso : d.toLocaleString();
 }
 
+function fmtShort(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function fmtOneLine(cmd) {
+  return String(cmd || '').replace(/\r?\n/g, ' ⏎ ');
+}
+
+function metaItem(k, v) {
+  return el('span', { class: 'mi' }, el('span', { class: 'k' }, k + ': '), v == null || v === '' ? '—' : v);
+}
+
+function drawerHead(title, onClose) {
+  return el('div', { class: 'drawer-head' },
+    el('div', { class: 'drawer-title' }, title),
+    el('button', { class: 'xbtn', title: '关闭 (Esc)', onclick: onClose }, '×'));
+}
+
+function isTyping(e) {
+  const t = e.target;
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+}
+
 let toastTimer;
 function toast(msg) {
   let t = $('#toast');
