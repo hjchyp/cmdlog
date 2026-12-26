@@ -15,7 +15,7 @@ RC_FILE=""
 usage() {
   cat <<'EOF'
 用法: ./install.sh [选项]
-  --server USER@HOST   服务器 SSH 地址（如 ubuntu@203.0.113.10）；已有配置时可省略
+  --server USER@HOST   服务器 SSH 地址（如 ubuntu@***.***.***.***）；已有配置时可省略
   --ssh-port PORT      服务器 SSH 端口，默认 22
   --shell bash|zsh     为哪个 shell 安装钩子（默认按 $SHELL 自动判断）
   --rc-file PATH       指定 rc 文件（默认 bash → ~/.bashrc，zsh → ~/.zshrc）
@@ -73,7 +73,7 @@ if [ -z "$SERVER" ]; then
     echo "错误: 未指定 --server，且尚无既有配置"
     exit 1
   fi
-  printf '服务器 SSH 地址（如 ubuntu@203.0.113.10）: '
+  printf '服务器 SSH 地址（如 ubuntu@***.***.***.***）: '
   read -r SERVER
 fi
 if [ -z "$SERVER" ]; then echo "错误: 服务器地址不能为空"; exit 1; fi

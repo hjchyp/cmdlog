@@ -50,7 +50,7 @@ if ($null -ne $cfg) {
 if (-not $Server) { $Server = $existingServer }
 if (-not $Server) {
   if ($Yes) { Write-Host '错误: 未指定 -Server，且尚无既有配置'; exit 1 }
-  $Server = Read-Host '服务器 SSH 地址（如 ubuntu@203.0.113.10）'
+  $Server = Read-Host '服务器 SSH 地址（如 ubuntu@***.***.***.***）'
 }
 if (-not $Server) { Write-Host '错误: 服务器地址不能为空'; exit 1 }
 if ($SshPort -le 0) { $SshPort = $existingPort }

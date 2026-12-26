@@ -6,7 +6,7 @@
 
 ## 0. TL;DR（30 秒版）
 
-- **做什么**：自动记录你在 4 类机器终端里敲过的命令（Windows PowerShell、远程 Linux 服务器、Mac、你的 Ubuntu 服务器），统一存到你 Ubuntu 服务器（203.0.113.10）的 SQLite；网页搜索、加标签/笔记、点击历史一键存为「常用命令」、自动聚合 SSH 服务器地址簿。
+- **做什么**：自动记录你在 4 类机器终端里敲过的命令（Windows PowerShell、远程 Linux 服务器、Mac、你的 Ubuntu 服务器），统一存到你 Ubuntu 服务器（***.***.***.***）的 SQLite；网页搜索、加标签/笔记、点击历史一键存为「常用命令」、自动聚合 SSH 服务器地址簿。
 - **怎么做**：客户端只是几十行 shell 钩子脚本（零依赖、无常驻进程），命令执行后自动追加到本地队列，再经 **SSH 免密通道**批量转发到服务器；服务端是一个 **Python FastAPI** 服务，只监听 127.0.0.1:8090，内置网页搜索界面。
 - **安装体验**：一键脚本 `install.sh` / `install.ps1`，自动改 shell 配置（带备份、幂等），向导引导填服务器地址并验证免密连通——用户永远不用手动编辑配置文件。
 - **开源与隐私**：整个仓库开源（MIT License）；你的命令数据只存在你自己服务器的 SQLite 里，网页仅经 SSH 隧道访问，不对公网暴露。
@@ -50,7 +50,7 @@
 ▼
 SSH 22 端口（密钥认证，全程加密，不开任何新端口）
 ▼
-┌─ 你的 Ubuntu 服务器 (203.0.113.10) ─────────────────────┐
+┌─ 你的 Ubuntu 服务器 (***.***.***.***) ─────────────────────┐
 │  cmdlog-server：FastAPI + uvicorn（systemd 服务，自愈）    │
 │  只监听 127.0.0.1:8090，不对公网暴露                       │
 │  SQLite：~/cmdlog/data/cmdlog.db（权限 600）              │
@@ -58,7 +58,7 @@ SSH 22 端口（密钥认证，全程加密，不开任何新端口）
 │  ingest 时自动提取 ssh 地址 → hosts 表                    │
 └──────────────────────────────────────────────────────────┘
 ▼
-你查命令：ssh -L 8090:127.0.0.1:8090 ubuntu@203.0.113.10
+你查命令：ssh -L 8090:127.0.0.1:8090 ubuntu@***.***.***.***
 浏览器打开 http://localhost:8090
 ```
 
@@ -153,7 +153,7 @@ hosts (                         -- 地址簿
 ### 5.3 flush（SSH 通道）
 
 ```bash
-ssh -o BatchMode=yes -o ConnectTimeout=5 ubuntu@203.0.113.10 \
+ssh -o BatchMode=yes -o ConnectTimeout=5 ubuntu@***.***.***.*** \
   "curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
    --data-binary @- http://127.0.0.1:8090/api/v1/ingest" < batch.jsonl
 ```
@@ -295,7 +295,7 @@ cd cmdlog/client
 | 3 | 若执行策略为 Restricted：`Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` | `Set-ExecutionPolicy Restricted -Scope CurrentUser` |
 | 4 | Git Bash `~/.bashrc` 追加一行 source（先备份，用于端到端测试） | 删掉该行 |
 
-### 8.2 你的 Ubuntu 服务器（203.0.113.10）
+### 8.2 你的 Ubuntu 服务器（***.***.***.***）
 
 | # | 改动 | 如何撤销 |
 |---|---|---|
@@ -337,7 +337,7 @@ cd cmdlog/client
 | M3 | 网页：搜索页 + 详情/标签/笔记 + 地址簿 + 统计条 | UI 可用 |
 | M4 | 客户端：三平台钩子 + cmdlog CLI + 脱敏规则 + 单测 | 采集可用 |
 | M5 | install.sh / install.ps1 + 配置向导 | 一键安装可用 |
-| M6 | 部署到 203.0.113.10 + systemd 服务 | 服务上线 |
+| M6 | 部署到 ***.***.***.*** + systemd 服务 | 服务上线 |
 | M7 | 三平台端到端测试（A1–A12）+ 修复 | 验收全过 |
 | M8 | README（中/英）+ 文档整理 | 开源就绪 |
 | M9 | git 提交（按语义分多个提交，方便你日后练 PR/rebase） | 待你 push |

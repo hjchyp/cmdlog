@@ -301,7 +301,7 @@ $env:USERPROFILE = $t; powershell -NoProfile -ExecutionPolicy Bypass -File clien
 7. **每次 flush 有一次 SSH 握手**（约 0.5–1 秒），但在后台执行，不影响输入；`server: "local"` 模式无此开销。
 8. **无公网访问**：v1 只支持 SSH 隧道；想要正式域名走 v2（nginx 反代 + Let's Encrypt，在本项目里未实现）。
 9. **无删除命令 API**：搜索/收藏/地址簿都有，但单条命令删除接口未做（清空请用第 6 节的清库方法）。
-10. **中文 Windows 的 Git Bash**：`hostname` 等系统命令返回 GBK 字节时，客户端会转 UTF-8 或降级为 ASCII；你的实际主机名（如「我的电脑」）已验证能正确入库。
+10. **中文 Windows 的 Git Bash**：`hostname` 等系统命令返回 GBK 字节时，客户端会转 UTF-8 或降级为 ASCII；中文主机名（如「我的电脑」）已验证能正确入库。
 11. **安装脚本修改的 rc 文件**：只追加一行 `# cmdlog hook` 标记块；卸载时删掉该行并删除 `~/.cmdlog/` 即可（或还原自动备份 `*.bak.YYYYMMDDHHMMSS`）。
 
 ---
