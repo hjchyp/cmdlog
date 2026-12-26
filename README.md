@@ -142,9 +142,11 @@ ssh -N -L 8090:127.0.0.1:8090 user@your-server
 
 然后浏览器访问 <http://127.0.0.1:8090>：
 
-- `/` 搜索页：关键词 + 主机/标签/平台/时间筛选；点行展开详情，写笔记、加标签；点 ☆ 存为**常用命令**
-- `/favorites` 常用命令：收藏时别名、备注默认空；之后可随时编辑，点一下复制命令；支持关键词过滤
-- `/hosts` 地址簿：从 `ssh/scp/sftp/rsync/ssh-copy-id` 命令里自动提取 `user@address` 和 `-p 端口`，记录命中次数与最近使用时间，可写备注
+- `/` 搜索页：关键词 + 主机/标签/平台/时间筛选；结果是终端风格的紧凑表格（时间、主机、平台、退出码、命令一行显示、☆）；点任意行在**右侧抽屉**查看完整命令、元信息，写笔记、加标签、存为**常用命令**（别名/备注默认空，可随时填）
+- `/favorites` 常用命令：收藏时别名、备注默认空；之后可随时编辑，点一下复制命令；支持关键词过滤；同样点行在右侧抽屉编辑别名/备注
+- `/hosts` 地址簿：从 `ssh/scp/sftp/rsync/ssh-copy-id` 命令里自动提取 `user@address` 和 `-p 端口`，记录命中次数与最近使用时间，可写备注；点行在右侧抽屉查看/编辑，一键复制 `ssh` 命令
+
+键盘操作（不用鼠标）：`/` 聚焦搜索框；`↑` / `↓` 选行（搜索框里按 `↓` 直接进入列表）；`Enter` 复制选中行的命令；`f` 收藏/取消收藏（搜索页）；`Esc` 退出输入框或关闭右侧抽屉。
 
 ---
 
@@ -330,7 +332,7 @@ Quick start:
 1. **Server** (once): `git clone <repo> ~/cmdlog && bash ~/cmdlog/server/deploy/install-server.sh` (creates venv, installs a systemd unit `cmdlog-server`, enables and starts it, health-checks it).
 2. **Passwordless SSH** from each client machine: `ssh-copy-id user@your-server`.
 3. **Client** (each machine): `./client/install.sh --server user@your-server` (bash/zsh, incl. Git Bash), or `.\client\install.ps1 -Server user@your-server` (PowerShell). On the server host itself use `--server local` (direct `curl` to 127.0.0.1:8090).
-4. **Web UI**: `ssh -N -L 8090:127.0.0.1:8090 user@your-server`, then open <http://127.0.0.1:8090>.
+4. **Web UI**: `ssh -N -L 8090:127.0.0.1:8090 user@your-server`, then open <http://127.0.0.1:8090>. The search page is a dense terminal-style table; click a row to open a right-hand drawer with the full command, tags, note and favorite controls. Keyboard: `/` focus search, `↑`/`↓` select, `Enter` copy, `f` favorite, `Esc` close.
 
 Highlights: hooks are pure shell/PowerShell (no daemon, no root), local JSONL queue with at-least-once delivery and server-side UUID dedup, client-side redaction before anything touches disk (`«redacted»`, private keys dropped entirely, extendable via `~/.cmdlog/redact.extra`), SQLite + FTS5 search, favorites with optional alias/note, automatic SSH host extraction, `cmdlog status|flush|skip|on|off`.
 
