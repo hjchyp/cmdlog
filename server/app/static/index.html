@@ -193,9 +193,9 @@ function renderDrawer() {
 
   const favSec = el('div', { class: 'sec' }, el('label', {}, '常用命令'));
   if (it.favorite) {
-    const aliasIn = el('input', { placeholder: '别名（默认空）' });
+    const aliasIn = el('input', { placeholder: '别名（默认为空空）' });
     aliasIn.value = it.favorite.alias || '';
-    const fnoteIn = el('input', { placeholder: '备注（默认空）' });
+    const fnoteIn = el('input', { placeholder: '备注（默认为空空）' });
     fnoteIn.value = it.favorite.note || '';
     favSec.append(
       el('div', { class: 'frow' }, aliasIn, fnoteIn),
