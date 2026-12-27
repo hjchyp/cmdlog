@@ -17,6 +17,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 PUBLIC_PATHS = {
     "/login",
     "/register",
+    "/favicon.ico",
     "/api/v1/auth/login",
     "/api/v1/auth/register",
     "/api/v1/auth/logout",
@@ -64,6 +65,11 @@ app.include_router(ingest_router)
 app.include_router(search_router)
 app.include_router(annotate_router)
 app.include_router(auth_router)
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(STATIC_DIR / "img" / "icon.png", media_type="image/png")
 
 
 @app.get("/login")

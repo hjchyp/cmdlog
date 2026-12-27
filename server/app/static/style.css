@@ -10,7 +10,8 @@
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.45; }
 
 header { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; height: var(--header-h); padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.brand { font-weight: 700; font-size: 16px; font-family: var(--mono); letter-spacing: .02em; }
+.brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 16px; font-family: var(--mono); letter-spacing: .02em; }
+.brand-icon { display: block; flex: none; width: 22px; height: 22px; border-radius: 5px; }
 nav { display: flex; align-self: stretch; gap: 2px; }
 nav a { display: flex; align-items: center; padding: 0 12px; color: var(--muted); text-decoration: none; border-top: 2px solid transparent; border-bottom: 2px solid transparent; font-size: 13.5px; }
 nav a:hover { color: var(--text); }
@@ -121,7 +122,8 @@ pre.cmd-full { margin: 8px 0; padding: 9px 11px; background: var(--code-bg); bor
 
 .auth-body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px 12px; background: var(--bg); }
 .auth-wrap { width: 100%; max-width: 360px; }
-.auth-brand { font-family: var(--mono); font-weight: 700; font-size: 22px; margin-bottom: 16px; }
+.auth-brand { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-weight: 700; font-size: 22px; margin-bottom: 16px; }
+.auth-brand .brand-icon { width: 32px; height: 32px; border-radius: 8px; margin-right: 2px; }
 .auth-brand .prompt { color: var(--accent); margin-right: 4px; }
 .auth-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 .auth-tab { flex: 1; border: none; background: none; padding: 8px 0; color: var(--muted); font-size: 14px; border-bottom: 2px solid transparent; border-radius: 0; }

@@ -34,6 +34,10 @@ def test_public_endpoints_without_login(anon_client):
     assert r.status_code == 200
     assert r.json()["accepted"] == 1
     assert anon_client.get("/static/style.css").status_code == 200
+    icon = anon_client.get("/static/img/icon.png")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"] == "image/png"
+    assert anon_client.get("/favicon.ico").status_code == 200
 
 
 def test_login_wrong_credentials(anon_client):
