@@ -13,8 +13,10 @@
     <a href="/">搜索</a>
     <a href="/favorites">常用命令</a>
     <a href="/hosts" class="active">地址簿</a>
+    <a href="/account">账号</a>
   </nav>
   <div id="stats" class="stats"></div>
+  <div id="user" class="userbox"></div>
 </header>
 <div class="workspace">
   <section class="list-pane">
@@ -162,6 +164,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 loadStats();
+loadMe();
 load();
 </script>
 </body>

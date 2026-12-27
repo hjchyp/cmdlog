@@ -41,7 +41,8 @@
 
 - **记录不阻塞终端**：捕获和入队只是本地写文件；上报在后台子进程里做，SSH 不通时保留队列、退避重试（连续失败 3 次后间隔放宽到 60 秒），恢复后自动补传。
 - **至少一次投递 + 服务端去重**：每条记录带 `client_msg_id`（UUID），重复发送不会被重复入库。
-- **服务端只监听 127.0.0.1**：网页靠 SSH 隧道访问，不需要开放新端口，也不用配 HTTPS 证书。
+- **服务端只监听 127.0.0.1**：网页默认靠 SSH 隧道访问，不需要开放新端口，也不用配 HTTPS 证书；需要手机/公网访问时可按 2.5 节加 nginx 443 反代。
+- **登录 + 邀请码注册**：除健康检查和本机 ingest 外，所有网页/API 都要求登录（HttpOnly cookie 会话）；新账号必须凭已注册账号生成的邀请码注册，每个邀请码只能用一次。
 - **服务端再做一遍脱敏兜底**（纵深防御，主防线在客户端）。
 
 ---
@@ -75,6 +76,17 @@ curl -sS http://127.0.0.1:8090/api/v1/health
 ```
 
 > 数据目录默认是 `<仓库目录>/data`，可用环境变量 `CMDLOG_DATA_DIR` 覆盖。
+
+首次使用先生成一个账号（用户名 + 自动生成的随机密码）：
+
+```bash
+cd ~/cmdlog/server
+CMDLOG_DATA_DIR=~/cmdlog/data ~/cmdlog/.venv/bin/python -m app.manage create-user admin
+# username=admin
+# password=<16 位随机密码>
+```
+
+把账号密码记在自己的电脑上（不要提交到仓库）。`app.manage` 还支持 `reset-password <user>`、`create-invite <user>`、`list-users`。
 
 ### 2.2 配置 SSH 免密登录（每台客户端机器一次性）
 
@@ -140,13 +152,92 @@ cd ~/cmdlog/client && ./install.sh --server local
 ssh -N -L 8090:127.0.0.1:8090 user@your-server
 ```
 
-然后浏览器访问 <http://127.0.0.1:8090>：
+然后浏览器访问 <http://127.0.0.1:8090>（未登录会跳到 `/login`，用上面 `create-user` 生成的账号登录）：
 
+- `/login`、`/register` 登录 / 注册：注册必须填写邀请码（由已注册账号在「账号」页生成，一次性使用）
 - `/` 搜索页：关键词 + 主机/标签/平台/时间筛选；结果是终端风格的紧凑表格（时间、主机、平台、退出码、命令一行显示、☆）；点任意行在**右侧抽屉**查看完整命令、元信息，写笔记、加标签、存为**常用命令**（别名/备注默认空，可随时填）
 - `/favorites` 常用命令：收藏时别名、备注默认空；之后可随时编辑，点一下复制命令；支持关键词过滤；同样点行在右侧抽屉编辑别名/备注
 - `/hosts` 地址簿：从 `ssh/scp/sftp/rsync/ssh-copy-id` 命令里自动提取 `user@address` 和 `-p 端口`，记录命中次数与最近使用时间，可写备注；点行在右侧抽屉查看/编辑，一键复制 `ssh` 命令
+- `/account` 账号页：查看当前账号、退出登录、生成邀请码并查看各邀请码的使用状态（右上角显示当前用户名和「退出」）
 
 键盘操作（不用鼠标）：`/` 聚焦搜索框；`↑` / `↓` 选行（搜索框里按 `↓` 直接进入列表）；`Enter` 复制选中行的命令；`f` 收藏/取消收藏（搜索页）；`Esc` 退出输入框或关闭右侧抽屉。
+
+### 2.5 公网 HTTPS 访问（可选，没有域名时用 IP 证书）
+
+默认只监听 `127.0.0.1:8090`；如果要从手机/外网直接访问，用 nginx 443 反代 + Let's Encrypt 的 IP 证书（有效期约 6 天，需自动续期）：
+
+1. **放行验证目录**：在 80 端口的 server 块里加例外（`^~` 优先于其它正则 location），让 ACME 的 HTTP-01 校验文件可被公网读到：
+
+   ```nginx
+   location ^~ /.well-known/acme-challenge/ {
+       root /var/www/certbot;
+       auth_basic off;
+       default_type text/plain;
+   }
+   ```
+
+   然后 `sudo mkdir -p /var/www/certbot && sudo chown $USER /var/www/certbot && sudo nginx -t && sudo systemctl reload nginx`。
+
+2. **用户态安装 certbot（≥ 5.4 才支持 webroot + IP 标识）并申请证书**：
+
+   ```bash
+   python3 -m venv ~/certbot-venv && ~/certbot-venv/bin/pip install certbot
+   mkdir -p ~/certbot
+   ~/certbot-venv/bin/certbot certonly \
+     --config-dir ~/certbot/config --work-dir ~/certbot/work --logs-dir ~/certbot/logs \
+     --non-interactive --agree-tos --register-unsafely-without-email \
+     --webroot -w /var/www/certbot \
+     --ip-address YOUR_SERVER_IP --required-profile shortlived \
+     --deploy-hook "sudo -n systemctl reload nginx"
+   ```
+
+   IP 证书只能用 `shortlived` profile，且只支持 HTTP-01 / TLS-ALPN-01（不能 DNS-01）。证书在 `~/certbot/config/live/YOUR_SERVER_IP/`。
+
+3. **加 443 反代**（`/etc/nginx/conf.d/cmdlog.conf`，不碰 80 端口原有站点）：
+
+   ```nginx
+   limit_req_zone $binary_remote_addr zone=cmdlog_auth:10m rate=30r/m;
+
+   server {
+       listen 443 ssl;
+       http2 on;
+       server_name YOUR_SERVER_IP;
+
+       ssl_certificate     /home/USER/certbot/config/live/YOUR_SERVER_IP/fullchain.pem;
+       ssl_certificate_key /home/USER/certbot/config/live/YOUR_SERVER_IP/privkey.pem;
+       ssl_protocols TLSv1.2 TLSv1.3;
+       add_header Strict-Transport-Security "max-age=31536000" always;
+
+       location = /api/v1/ingest { return 403; }   # 公网禁止写入，记录只能走 SSH 隧道
+
+       location = /api/v1/auth/login {
+           limit_req zone=cmdlog_auth burst=10 nodelay;
+           limit_req_status 429;
+           proxy_pass http://127.0.0.1:8090;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+       # /api/v1/auth/register 同样加限流；其余统一：
+
+       location / {
+           proxy_pass http://127.0.0.1:8090;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+   应用根据 `X-Forwarded-Proto: https` 给会话 cookie 加 `Secure`。`sudo nginx -t && sudo systemctl reload nginx`，并在云厂商安全组放行入站 TCP 443。
+
+4. **自动续期**：6 天证书必须自动续。加一条 cron（每 6 小时跑一次，certbot 会按 ARI 窗口续期并触发 `renew_hook` 重载 nginx）：
+
+   ```cron
+   17 */6 * * * /home/USER/certbot-venv/bin/certbot renew --quiet --config-dir /home/USER/certbot/config --work-dir /home/USER/certbot/work --logs-dir /home/USER/certbot/logs >> /home/USER/certbot/renew.log 2>&1
+   ```
+
+   可用 `certbot renew --dry-run --config-dir ... --work-dir ... --logs-dir ...` 演练。
 
 ---
 
@@ -239,14 +330,22 @@ sudo journalctl -u cmdlog-server -n 50       # 日志
 ```
 
 - 升级：`cd ~/cmdlog && git pull && bash server/deploy/install-server.sh`
-- 清空全部记录：`sudo systemctl stop cmdlog-server && rm -f ~/cmdlog/data/cmdlog.db* && sudo systemctl start cmdlog-server`（启动时自动重建表结构）
-- 数据只有两个文件：`~/cmdlog/data/cmdlog.db`（及 WAL 期间的同名 `-wal/-shm`），直接备份/拷走即可
+- 清空全部记录：`sudo systemctl stop cmdlog-server && rm -f ~/cmdlog/data/cmdlog.db* && sudo systemctl start cmdlog-server`（启动时自动重建表结构；注意账号和邀请码在同一个库里，清库后需重新 `create-user`）
+- 数据只有 `~/cmdlog/data/cmdlog.db`（及 WAL 期间的同名 `-wal/-shm`）和 `auth_secret`（会话签名密钥，权限 600；丢失只会让所有人重新登录）；直接备份/拷走即可
+- 忘记密码：`cd ~/cmdlog/server && CMDLOG_DATA_DIR=~/cmdlog/data ~/cmdlog/.venv/bin/python -m app.manage reset-password <user>`（不带 `--password` 会生成新随机密码）
 
 ### API 一览（全部在 127.0.0.1:8090 上，经隧道或本机访问）
+
+除 `/api/v1/health`、`/api/v1/ingest` 和登录/注册接口外，其余 API 都要求登录（`cmdlog_session` cookie；未登录返回 401，页面返回 302 到 `/login`）。`/api/v1/ingest` 只应通过 SSH 隧道在本机调用，公网反代时需在 nginx 拦截。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | POST | `/api/v1/ingest` | 批量接收 JSONL：去重 + 脱敏兜底 + 地址簿提取，返回 `{accepted, duplicates, skipped}` |
+| POST | `/api/v1/auth/login` | 用户名 + 密码登录，成功后下发 HttpOnly 会话 cookie（30 天） |
+| POST | `/api/v1/auth/register` | 注册：`{username, password, invite_code}`，邀请码必须有效且未使用；成功后自动登录 |
+| POST | `/api/v1/auth/logout` | 退出登录（清除 cookie） |
+| GET | `/api/v1/auth/me` | 当前登录用户信息 |
+| GET / POST | `/api/v1/invites` | 查看自己生成的邀请码（含使用状态）/ 生成新邀请码 |
 | GET | `/api/v1/search` | 全文搜索（FTS5，支持前缀）：`q`、`host`、`tag`、`platform`、`shell`、`since`、`until`、`limit`、`offset` |
 | GET | `/api/v1/commands/{id}` | 单条命令详情（含标签、笔记） |
 | POST / DELETE | `/api/v1/commands/{id}/tags`、`/tags/{tag}` | 加 / 删标签 |
@@ -265,7 +364,7 @@ sudo journalctl -u cmdlog-server -n 50       # 日志
 ## 7. 测试
 
 ```bash
-# 服务端（pytest，29 个用例）
+# 服务端（pytest，42 个用例）
 cd cmdlog
 python -m venv .venv
 .venv/bin/pip install -r server/requirements-dev.txt
@@ -299,7 +398,7 @@ $env:USERPROFILE = $t; powershell -NoProfile -ExecutionPolicy Bypass -File clien
 5. **队列裁剪 / flush 竞态**：退出极端并发下，本地队列在「flush 后回写」与「同瞬间新入队」之间有一处毫秒级窗口，极小概率丢失刚敲的那一条（多设备/多窗口同时 flush 不会发生，因为同一台机器有 `.flush.lock`）。
 6. **`kill -9` 结束终端**：最后一条尚未 flush 的记录在磁盘队列里不会丢，但可能延迟到下次启动终端才补传。
 7. **每次 flush 有一次 SSH 握手**（约 0.5–1 秒），但在后台执行，不影响输入；`server: "local"` 模式无此开销。
-8. **无公网访问**：v1 只支持 SSH 隧道；想要正式域名走 v2（nginx 反代 + Let's Encrypt，在本项目里未实现）。
+8. **公网访问需要自行配置**：默认只监听 `127.0.0.1:8090`，靠 SSH 隧道访问；公网 HTTPS 需按 2.5 节自己配 nginx 443 + Let's Encrypt IP 证书（无域名也能用，但证书只有约 6 天有效期，靠 certbot 自动续期）。注册必须邀请码、没有邮件找回密码（用 `app.manage reset-password`）。
 9. **无删除命令 API**：搜索/收藏/地址簿都有，但单条命令删除接口未做（清空请用第 6 节的清库方法）。
 10. **中文 Windows 的 Git Bash**：`hostname` 等系统命令返回 GBK 字节时，客户端会转 UTF-8 或降级为 ASCII；中文主机名（如「我的电脑」）已验证能正确入库。
 11. **安装脚本修改的 rc 文件**：只追加一行 `# cmdlog hook` 标记块；卸载时删掉该行并删除 `~/.cmdlog/` 即可（或还原自动备份 `*.bak.YYYYMMDDHHMMSS`）。
@@ -325,7 +424,7 @@ rm -rf ~/cmdlog
 
 ## 10. English overview
 
-**cmdlog** records the commands you type in Windows PowerShell, Git Bash / Linux bash, and macOS zsh/bash, ships them (redacted, asynchronously, over passwordless SSH) to your own Linux server, and gives you a local web UI to search them, save favorites, and build an SSH address book. No ports are opened: the server listens on `127.0.0.1:8090` only and the UI is reached through an SSH tunnel.
+**cmdlog** records the commands you type in Windows PowerShell, Git Bash / Linux bash, and macOS zsh/bash, ships them (redacted, asynchronously, over passwordless SSH) to your own Linux server, and gives you a web UI to search them, save favorites, and build an SSH address book. By default no ports are opened: the server listens on `127.0.0.1:8090` only and the UI is reached through an SSH tunnel (an optional nginx 443 + Let's Encrypt IP-certificate setup is described in section 2.5). The UI/API require a logged-in session (cookie); the first account is created on the server with `python -m app.manage create-user <name>`, and every additional account must register with a single-use invite code generated from an existing account's Account page.
 
 Quick start:
 

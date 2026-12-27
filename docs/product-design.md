@@ -225,7 +225,7 @@ xox[baprs]-[A-Za-z0-9-]{10,}            Slack Token
 | GET | /api/v1/stats | 简单统计：每日命令数、按主机分布 |
 | GET | /api/v1/health | 健康检查（安装脚本与测试用） |
 
-鉴权：只监听 127.0.0.1，SSH 隧道即鉴权边界，v1 不加额外 token。
+鉴权：登录 + 邀请码注册（已实现）。`POST /api/v1/auth/login` 校验 scrypt 密码哈希后下发 HMAC 签名的 HttpOnly 会话 cookie（30 天，经 HTTPS 时为 Secure）；`POST /api/v1/auth/register` 必须携带有效且未使用的邀请码（已注册用户在 `/account` 页生成，一次性）；`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`、`GET|POST /api/v1/invites`。除 `/api/v1/health`、`/api/v1/ingest` 与登录/注册/退出外，所有页面与 API 都要求登录：未登录的 `/api/*` 返回 401，页面 302 到 `/login`。第一个账号在服务器用 `python -m app.manage create-user <name>` 生成。公网 HTTPS（可选）由 nginx 443 反代 + Let's Encrypt IP 短证书提供，nginx 屏蔽公网 `/api/v1/ingest` 并对登录/注册限流。
 
 ### 6.2 网页界面（内嵌 FastAPI，原生 HTML/JS）
 
@@ -347,13 +347,13 @@ cd cmdlog/client
 1. 多行命令（heredoc、反斜杠续行）可能记录不完整——三平台均为尽力而为
 2. shell 被 kill -9 强杀时，最后一条未 flush 的命令可能延迟上报——队列在磁盘上，多数情况只是晚报不丢失
 3. 每次 flush 有约 1 秒 SSH 握手开销，但完全异步，无感
-4. 网页需 SSH 隧道访问（v1 取舍：零暴露）；想要正式网址走 v2 的 nginx+HTTPS 方案
+4. 默认仍只监听 127.0.0.1、网页经 SSH 隧道访问；公网 HTTPS 为可选配置（README 2.5：nginx 443 + Let's Encrypt IP 证书 + 登录/邀请码），需要自己放行 443 并维护证书自动续期
 5. PowerShell 5.1 的 Get-History 只记录交互提示符输入的命令，脚本内部命令不记
 
 ## 12. v2 方向（现在不做，仅记录）
 
 - HTTP transport + token（无 SSH 权限的场景）
-- 一键公网网址：nginx 反代 + Let's Encrypt（你服务器已有 nginx，路径清晰）
+- 一键公网网址：已实现为可选步骤（README 2.5：nginx 443 反代 + Let's Encrypt IP 短证书 + 登录/邀请码）
 - 学习看板：命令成功率、高频命令 TOP、每周新增命令数
 - `cmdlog recall`：模糊搜索历史并填入当前命令行（增强版 Ctrl-R）
 - 可插拔脱敏规则 / 系统密钥库集成

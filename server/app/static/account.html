@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmdlog — 账号</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">cmdlog</div>
+  <nav>
+    <a href="/">搜索</a>
+    <a href="/favorites">常用命令</a>
+    <a href="/hosts">地址簿</a>
+    <a href="/account" class="active">账号</a>
+  </nav>
+  <div id="stats" class="stats"></div>
+  <div id="user" class="userbox"></div>
+</header>
+<main class="account-page">
+  <section class="acc-card">
+    <h2>账号</h2>
+    <div class="acc-row"><span class="k">用户名</span><b id="accName" class="mono">—</b></div>
+    <div class="acc-row"><span class="k">注册时间</span><span id="accCreated">—</span></div>
+    <div class="acc-row">
+      <button class="danger" id="btnLogout">退出登录</button>
+    </div>
+  </section>
+
+  <section class="acc-card">
+    <div class="acc-head">
+      <h2>邀请码</h2>
+      <button class="primary" id="btnNewInvite">生成邀请码</button>
+    </div>
+    <div class="hint">把邀请码发给朋友，对方在注册页填写即可注册；每个邀请码只能使用一次。</div>
+    <div class="table-wrap acc-table">
+      <table class="log invite-tbl">
+        <thead>
+          <tr>
+            <th class="c-inv-code">邀请码</th>
+            <th class="c-inv-state">状态</th>
+            <th class="c-inv-time">创建时间</th>
+            <th class="c-inv-time">使用时间</th>
+            <th class="c-inv-act"></th>
+          </tr>
+        </thead>
+        <tbody id="invRows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="/static/api.js"></script>
+<script>
+const jsonReq = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function loadAccount() {
+  try {
+    const { user } = await api('/api/v1/auth/me');
+    $('#accName').textContent = user.username;
+    $('#accCreated').textContent = fmtTime(user.created_at);
+  } catch (e) { /* 401 redirects to /login */ }
+}
+
+function renderInvites(items) {
+  const tbody = $('#invRows');
+  tbody.innerHTML = '';
+  if (!items.length) {
+    tbody.append(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, '还没有邀请码 — 点右上角「生成邀请码」')));
+    return;
+  }
+  for (const inv of items) {
+    const used = !!inv.used_by;
+    const copyBtn = el('button', { class: 'rowbtn', title: '复制邀请码', onclick: () => copyText(inv.code) }, '复制');
+    tbody.append(el('tr', {},
+      el('td', { class: 'c-inv-code mono' }, inv.code),
+      el('td', { class: 'c-inv-state' }, used
+        ? el('span', { class: 'code-none' }, '已使用 · ' + inv.used_by)
+        : el('span', { class: 'code-ok' }, '可用')),
+      el('td', { class: 'c-inv-time mono', title: fmtTime(inv.created_at) }, fmtShort(inv.created_at)),
+      used
+        ? el('td', { class: 'c-inv-time mono', title: fmtTime(inv.used_at) }, fmtShort(inv.used_at))
+        : el('td', { class: 'c-inv-time faint' }, '—'),
+      el('td', { class: 'c-inv-act' }, copyBtn)));
+  }
+}
+
+async function loadInvites() {
+  try {
+    const data = await api('/api/v1/invites');
+    renderInvites(data.items);
+  } catch (e) { toast('加载邀请码失败: ' + e.message); }
+}
+
+$('#btnNewInvite').addEventListener('click', async () => {
+  const btn = $('#btnNewInvite');
+  btn.disabled = true;
+  try {
+    const { invite } = await api('/api/v1/invites', { method: 'POST' });
+    toast('已生成邀请码 ' + invite.code);
+    await loadInvites();
+  } catch (e) {
+    toast('生成失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#btnLogout').addEventListener('click', logout);
+
+loadStats();
+loadMe();
+loadAccount();
+loadInvites();
+</script>
+</body>
+</html>

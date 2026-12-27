@@ -2,9 +2,20 @@ const $ = (s, r = document) => r.querySelector(s);
 
 async function api(path, opts = {}) {
   const r = await fetch(path, opts);
+  if (r.status === 401) {
+    const p = location.pathname;
+    if (p !== '/login' && p !== '/register') {
+      location.href = '/login';
+      throw new Error('未登录');
+    }
+  }
   if (!r.ok) {
     let msg = String(r.status);
-    try { msg = (await r.json()).detail || msg; } catch (e) { /* keep status */ }
+    try {
+      const d = (await r.json()).detail;
+      if (typeof d === 'string') msg = d;
+      else if (Array.isArray(d)) msg = d.map(x => x.msg || JSON.stringify(x)).join('；');
+    } catch (e) { /* keep status */ }
     throw new Error(msg);
   }
   return r.json();
@@ -78,6 +89,23 @@ async function copyText(text) {
     ta.remove();
   }
   toast('已复制');
+}
+
+async function logout() {
+  try { await api('/api/v1/auth/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+  location.href = '/login';
+}
+
+async function loadMe() {
+  const box = $('#user');
+  if (!box) return;
+  try {
+    const { user } = await api('/api/v1/auth/me');
+    box.innerHTML = '';
+    box.append(
+      el('a', { href: '/account', title: '账号与邀请码' }, user.username),
+      el('button', { class: 'linkbtn', title: '退出登录', onclick: logout }, '退出'));
+  } catch (e) { /* 401 already redirects */ }
 }
 
 async function loadStats() {

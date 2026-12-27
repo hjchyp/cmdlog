@@ -6,6 +6,7 @@
   --header-h: 48px;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.45; }
 
 header { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; height: var(--header-h); padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--border); }
@@ -112,6 +113,40 @@ pre.cmd-full { margin: 8px 0; padding: 9px 11px; background: var(--code-bg); bor
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 7px 14px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
 #toast.show { opacity: .92; }
 
+.userbox { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.userbox a { color: var(--text); font-weight: 600; font-family: var(--mono); text-decoration: none; }
+.userbox a:hover { color: var(--accent); }
+.linkbtn { border: none; background: none; padding: 2px 4px; color: var(--muted); font-size: 12px; }
+.linkbtn:hover { background: none; color: var(--bad); }
+
+.auth-body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px 12px; background: var(--bg); }
+.auth-wrap { width: 100%; max-width: 360px; }
+.auth-brand { font-family: var(--mono); font-weight: 700; font-size: 22px; margin-bottom: 16px; }
+.auth-brand .prompt { color: var(--accent); margin-right: 4px; }
+.auth-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.auth-tab { flex: 1; border: none; background: none; padding: 8px 0; color: var(--muted); font-size: 14px; border-bottom: 2px solid transparent; border-radius: 0; }
+.auth-tab:hover { background: none; color: var(--text); }
+.auth-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.auth-form { display: flex; flex-direction: column; gap: 10px; }
+.auth-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.auth-form input { height: 34px; font-size: 14px; }
+.auth-submit { height: 36px; font-size: 14px; }
+.form-err { color: var(--bad); font-size: 12px; min-height: 16px; }
+
+.account-page { max-width: 760px; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.acc-card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; }
+.acc-card h2 { margin: 0 0 10px; font-size: 14px; }
+.acc-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; }
+.acc-row .k { width: 70px; color: var(--muted); font-size: 12px; }
+.acc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.acc-head h2 { margin: 0; }
+.acc-table { border: 1px solid var(--line); border-radius: 4px; margin-top: 10px; overflow-x: auto; }
+.invite-tbl th { position: static; }
+.c-inv-code { width: 170px; font-size: 13px; letter-spacing: .02em; }
+.c-inv-state { width: 160px; font-size: 12px; }
+.c-inv-time { width: 110px; color: var(--muted); font-size: 12px; }
+table.log th.c-inv-act, table.log td.c-inv-act { width: 64px; text-align: right; padding-right: 10px; }
+
 @media (max-width: 900px) {
   .drawer { position: fixed; top: var(--header-h); right: 0; bottom: 0; height: auto; width: min(440px, 100vw); z-index: 25; box-shadow: -8px 0 24px rgba(0, 0, 0, .15); }
   .c-plat, .c-first { display: none; }
@@ -121,5 +156,12 @@ pre.cmd-full { margin: 8px 0; padding: 9px 11px; background: var(--code-bg); bor
   .c-note { width: 110px; }
   .c-addr { width: 170px; }
   header { gap: 8px; padding: 0 10px; }
+  nav a { padding: 0 8px; font-size: 13px; }
   .stats { display: none; }
+  .userbox { margin-left: auto; }
+  .acc-card { padding: 12px; }
+  .account-page { padding: 12px 10px; }
+  .c-inv-state { width: 120px; }
+  .c-inv-code { width: 140px; font-size: 12px; }
+  .c-inv-time { width: 86px; }
 }

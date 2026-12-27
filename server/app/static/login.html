@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmdlog — 登录</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="auth-body">
+<main class="auth-wrap">
+  <div class="auth-brand"><span class="prompt">$</span> cmdlog</div>
+  <div class="auth-tabs" role="tablist">
+    <button id="tabLogin" class="auth-tab active" type="button">登录</button>
+    <button id="tabRegister" class="auth-tab" type="button">注册</button>
+  </div>
+
+  <form id="loginForm" class="auth-form" autocomplete="on">
+    <label>用户名
+      <input id="lUser" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+    </label>
+    <label>密码
+      <input id="lPass" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <div id="loginErr" class="form-err"></div>
+    <button class="primary auth-submit" type="submit">登录</button>
+  </form>
+
+  <form id="registerForm" class="auth-form" hidden>
+    <label>用户名
+      <input id="rUser" placeholder="3–32 位小写字母、数字、_ . -" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    </label>
+    <label>密码
+      <input id="rPass" type="password" placeholder="8–128 位" autocomplete="new-password" required>
+    </label>
+    <label>确认密码
+      <input id="rPass2" type="password" autocomplete="new-password" required>
+    </label>
+    <label>邀请码
+      <input id="rInvite" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    </label>
+    <div id="regErr" class="form-err"></div>
+    <button class="primary auth-submit" type="submit">注册并登录</button>
+    <div class="hint">注册需要邀请码 — 请向已有账号的成员索取（登录后可在「账号」页生成）。</div>
+  </form>
+</main>
+<script src="/static/api.js"></script>
+<script>
+const jsonReq = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+function showTab(tab) {
+  const reg = tab === 'register';
+  $('#tabLogin').classList.toggle('active', !reg);
+  $('#tabRegister').classList.toggle('active', reg);
+  $('#loginForm').hidden = reg;
+  $('#registerForm').hidden = !reg;
+  const path = reg ? '/register' : '/login';
+  if (location.pathname !== path) history.replaceState(null, '', path);
+  (reg ? $('#rUser') : $('#lUser')).focus();
+}
+
+$('#tabLogin').addEventListener('click', () => showTab('login'));
+$('#tabRegister').addEventListener('click', () => showTab('register'));
+
+async function submitForm(btn, errBox, fn) {
+  errBox.textContent = '';
+  btn.disabled = true;
+  try {
+    await fn();
+    location.href = '/';
+  } catch (e) {
+    errBox.textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+$('#loginForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const btn = e.submitter || $('#loginForm button[type=submit]');
+  const username = $('#lUser').value.trim();
+  const password = $('#lPass').value;
+  if (!username || !password) { $('#loginErr').textContent = '请输入用户名和密码'; return; }
+  submitForm(btn, $('#loginErr'), async () => {
+    await api('/api/v1/auth/login', jsonReq('POST', { username, password }));
+  });
+});
+
+$('#registerForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const btn = e.submitter || $('#registerForm button[type=submit]');
+  const username = $('#rUser').value.trim().toLowerCase();
+  const password = $('#rPass').value;
+  const password2 = $('#rPass2').value;
+  const invite_code = $('#rInvite').value.trim();
+  const err = $('#regErr');
+  if (password.length < 8 || password.length > 128) { err.textContent = '密码长度需为 8–128 位'; return; }
+  if (password !== password2) { err.textContent = '两次输入的密码不一致'; return; }
+  if (!invite_code) { err.textContent = '请填写邀请码'; return; }
+  submitForm(btn, err, async () => {
+    await api('/api/v1/auth/register', jsonReq('POST', { username, password, invite_code }));
+  });
+});
+
+if (location.pathname === '/register' || new URLSearchParams(location.search).get('tab') === 'register') {
+  showTab('register');
+}
+</script>
+</body>
+</html>

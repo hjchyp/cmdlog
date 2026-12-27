@@ -50,6 +50,21 @@ CREATE TABLE IF NOT EXISTS hosts (
   note TEXT NOT NULL DEFAULT '',
   UNIQUE(ssh_user, ssh_address, ssh_port)
 );
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  used_by INTEGER REFERENCES users(id),
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_invites_created_by ON invites(created_by);
 """
 
 FTS_SCHEMA = """
@@ -103,6 +118,8 @@ def reset_db() -> None:
             "DROP TABLE IF EXISTS notes;"
             "DROP TABLE IF EXISTS favorites;"
             "DROP TABLE IF EXISTS hosts;"
+            "DROP TABLE IF EXISTS invites;"
+            "DROP TABLE IF EXISTS users;"
             "DROP TABLE IF EXISTS commands;"
         )
         conn.commit()
